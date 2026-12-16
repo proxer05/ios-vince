@@ -700,3 +700,9 @@ handover was never checked on the panel. VIG0 stays off on daisy.
   image `artifacts/daisy-gpu-fblw-0212d/daisy-boot.img`, SHA-256
   `45bf24daee2835642128742bd079532b963293f166acdf122d79ef9c784636c2`. It replaces 0212c
   once 0212c's first boot has finished; the userdata is shared.
+- 0212c reached SpringBoard (the first-boot registration finished). Console
+  `artifacts/console-cpufit-0212c.log` (703,042 bytes, SHA-256
+  `b55a8316b9898b4dcc311052713d313b04017e51fd16c1a04ed700c9a838b11b`): "presented as
+  750x1624, panel 24 bpp", "scaled to fit: 750x1624 -> 1056x2280 at x 12", no panics,
+  1800 frames (128 summaries), every one drawn in place, median 5.1 ms on the GL
+  side. The kernel's flushPanel (the processor-side scale) is not timed in the log.
