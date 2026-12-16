@@ -706,3 +706,30 @@ handover was never checked on the panel. VIG0 stays off on daisy.
   750x1624, panel 24 bpp", "scaled to fit: 750x1624 -> 1056x2280 at x 12", no panics,
   1800 frames (128 summaries), every one drawn in place, median 5.1 ms on the GL
   side. The kernel's flushPanel (the processor-side scale) is not timed in the log.
+
+### 0212d boot timeline: ~5.5 minutes to the lock screen on one core — 2026-12-17
+
+Console `artifacts/console-fblw-0212d.log` (278,070 bytes, SHA-256
+`4336d58df7865d6d5727f25973a7df59cd075ce883a4ad553079f43d182f7682`), the second boot
+of the userdata; "logical size 750x1624 from fblw/fblh" confirmed. Times from the
+DAISY HID 10-second stamps (each event is within 10 s after its stamp):
+
+- 0 s launchd, 10 s SpringBoard exec, 20-30 s backboardd, 70 s lsd,
+  130 s first redwood-gl frame, 160 s PosterBoard, 220 s frame 5,
+  ~330 s lock screen (frames 10-100). 0212c (first boot) reached it at ~660 s.
+- 30-90 s logs almost nothing (5-10 lines per 10 s): the single core is busy
+  or everything waits.
+- Sampler, symbolicated (shared-cache slide 0x46a4c000): at ~70 s SpringBoard's
+  main thread is in SBSystemAppMain -> -[CHSWidgetDescriptorProvider init] ->
+  -[CHSChronoServicesConnection cachedDescriptorsByIdentifier], a dispatch_sync
+  wait on chronod; at ~220 s in -[MRAVLocalEndpoint audioDiscoverySession] ->
+  MRAVRoutingDiscoverySession availableOutputDevices, a sync wait on
+  MediaRemote's audio routing.
+- 280-320 s: 15 widget/poster extensions (ScreenTime, GCWidgets, Sleep, Photos,
+  LockScreenPeople, the poster providers) killed with "extension check-in
+  timeout" just before the lock screen appears.
+
+Levers, largest first: all eight cores (cpus=1 today; the SMP package died before
+the logo, `build_daisy_smp_debug.py` keeps its log); less console logging
+(daisylog, io=0x3f, the AKS/IOK traces); and disabling the services SpringBoard
+waits on (chronod widgets, MediaRemote routing, poster extensions) in the userdata.
