@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Package 0212c: iOS draws 750x1624 (the 0212 canvas, @2x) and the kernel scales it onto the panel itself.
+
+The VIG0 handover never takes on daisy's MDP (the 0212a photo: the panel kept fetching the 24-bpp 1080x2280
+splash, so iOS's 750x1624 XRGB frames showed sheared, the grey/white line pattern, and the shim's colour bars
+stayed below them). So this package drops fbw/fbh -- the shim hands over the proven 24-bpp panel -- and binary
+patches the 0211 kernel's AppleCLCD::start so the logical display it presents is 750x1624 instead of the iPhone
+X's 1125x2436. The existing scale-to-fit (flushPanel, nearest while frames come, bilinear when settled) samples
+it up to 1056x2280 at x 12: the same geometry the 1125x2436 picture had, so the touch mapping is unchanged.
+
+The source change is xnu/patches/0212-daisy-fb-logical-size.patch (boot-args fblw/fblh); fblw=750 fblh=1624 are
+passed too, so a kernel built from it behaves the same."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import struct
+import subprocess
+
+from build_daisy_fbscale import properties
+
+ROOT = Path(__file__).resolve().parents[1]
+KERNEL_0211 = ROOT / "artifacts/kernel-0211/kernel.development.vince"
+KERNEL_0211_SHA = "8df1ed9af7ee5b2ae5b65fb779524644b18c8fb56ae3316bc7ade4e009d91cf3"
+# AppleCLCD::start (0xfffffff007adf104): mov w9, #1125; mov w10, #2436 -> mov w9, #750; mov w10, #1624.
+# The checks before them (fWidth <= 1125, fHeight <= 2436) still pass for the 1080x2280 panel.
+movz = lambda rd, imm: 0x52800000 | imm << 5 | rd
+OLD = struct.pack("<II", movz(9, 1125), movz(10, 2436))
+NEW = struct.pack("<II", movz(9, 750), movz(10, 1624))
+OFFSET = 0xadb104
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new output directory")
+    parser.add_argument("--artwork-scale", type=int, choices=(2, 3), default=3)
+    args = parser.parse_args()
+    out = args.output.resolve()
+    if out.exists():
+        parser.error("use a new output directory")
+
+    data = bytearray(KERNEL_0211.read_bytes())
+    assert hashlib.sha256(data).hexdigest() == KERNEL_0211_SHA
+    assert data.count(OLD) == 1 and data.index(OLD) == OFFSET
+    data[OFFSET:OFFSET + 8] = NEW
+    kdir = ROOT / "artifacts/kernel-0212c"
+    kdir.mkdir(exist_ok=True)
+    kernel = kdir / "kernel.development.vince"
+    kernel.write_bytes(data)
+    ksha = hashlib.sha256(data).hexdigest()
+    (kdir / "SHA256SUMS").write_text("%s  %s\n" % (ksha, kernel.name))
+
+    reference = ROOT / "artifacts/daisy-gpu-fbscale-0211"
+    previous = (reference / "daisy.payload").read_bytes()[0x48:0x48 + 608].split(b"\0")[0].decode().split()
+    assert {"adreno=11", "daisygpu_mhz=650", "daisygpu_pool=512", "daisysurface_dma=1", "glfetch=0",
+            "fbw=750", "fbh=1624", "cpus=1", "daisylog=1"}.issubset(previous)
+    drop = {"glblit", "fbw", "fbh"}
+    cmd = " ".join([a for a in previous if a.split("=", 1)[0] not in drop] + ["glblit=0", "fblw=750", "fblh=1624"])
+    assert len(cmd.encode()) < 608
+
+    dtb = ROOT / "artifacts/daisy-dtb.bin"
+    env = dict(os.environ, VINCE_NO_FBCON="1", DTB=str(dtb), PAYLOAD_CMDLINE=cmd,
+               DAISY_CANVAS="750x1624", DAISY_ARTWORK_SCALE=str(args.artwork_scale))
+    env.pop("DAISY_ALL_CPUS", None)
+    subprocess.run([str(ROOT / "tools/build_daisy.sh"), str(kernel), str(out)], env=env, check=True)
+
+    image = (out / "daisy-boot.img").read_bytes()
+    shim = (out / "Image").read_bytes()
+    payload = (out / "daisy.payload").read_bytes()
+    magic, ks, ka, rs, ra, ss, sa, ta, page, hv, osv, name, bootcmd, digest, more = struct.unpack_from("<8s10I16s512s32s1024s", image)
+    assert magic == b"ANDROID!" and page == 2048 and hv == 0 and ss == 0
+    assert (ka, ra, sa, ta) == (0x80008000, 0x81000000, 0x80f00000, 0x80000100)
+    assert shim == (reference / "Image").read_bytes()
+    assert image[page:page + ks] == shim + dtb.read_bytes() == (out / "Image.dtb").read_bytes()
+    aligned = lambda n: (n + page - 1) // page * page
+    assert image[page + aligned(ks):page + aligned(ks) + rs] == payload
+    assert len(image) == page + aligned(ks) + aligned(rs)
+    digest_check = hashlib.sha1()
+    for block in (shim + dtb.read_bytes(), payload, b""):
+        digest_check.update(block)
+        digest_check.update(struct.pack("<I", len(block)))
+    assert digest == digest_check.digest().ljust(32, b"\0")
+    assert payload[0x48:0x48 + 608].split(b"\0")[0] == cmd.encode()
+    assert NEW in payload and OLD not in payload
+    u32 = lambda v: struct.pack("<I", v)
+    expected = properties((reference / "daisy.adt").read_bytes())
+    for path, key, value in (("/device-tree/arm-io/disp0", "canvas-width", 750), ("/device-tree/arm-io/disp0", "canvas-height", 1624),
+                             ("/device-tree/chosen", "display-scale", 2),
+                             ("/device-tree/product", "artwork-scale-factor", args.artwork_scale)):
+        assert (path, key) in expected
+        expected[path, key] = expected[path, key][0], u32(value)
+    assert properties((out / "daisy.adt").read_bytes()) == expected
+    print("PASS: 0211 kernel + logical 750x1624 patch (sha %s), no fbw/fbh, 0211 shim, canvas ADT @2x, artwork @%dx"
+          % (ksha, args.artwork_scale))
+    print("Boot arguments:", cmd)
+    print("Image SHA-256:", hashlib.sha256(image).hexdigest())
+
+
+if __name__ == "__main__":
+    main()
