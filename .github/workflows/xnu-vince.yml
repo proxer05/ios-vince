@@ -126,6 +126,7 @@ jobs:
               b'press_power: key 0 held', b'surf_wrap=0; picture wraps refused',
               b'VinceGPU: metal=1: accelerator names HakiosMetal plug-in',
               b'MetalPluginName', b'MetalPluginClassName',
+              b'SWEET FB: logical size %ux%u from fblw/fblh', b'fblw',
           ):
               if marker not in data:
                   raise SystemExit(f'{kernel}: missing daisy fix marker {marker!r}')

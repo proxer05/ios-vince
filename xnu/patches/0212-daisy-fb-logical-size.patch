@@ -1,0 +1,25 @@
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 0725a88..a95b473 100644
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -235,8 +235,18 @@ AppleCLCD::start(IOService *provider)
+ 	 * nothing is scaled on the processor. Without the boot-args the iPhone X logical
+ 	 * size and the scale-to-fit apply as before. */
+ 	{
+-		uint32_t fbwArg = 0, fbhArg = 0;
+-		if (PE_parse_boot_argn("fbw", &fbwArg, sizeof(fbwArg)) && fbwArg == fWidth &&
++		uint32_t fbwArg = 0, fbhArg = 0, lwArg = 0, lhArg = 0;
++		/* daisy: the VIG0 handover never takes on this MDP (the panel keeps fetching the 24-bpp
++		 * splash at 1080x2280), so fblw/fblh -- names the shim does not read -- give iOS a
++		 * smaller logical display (750x1624, the 2x canvas) on the proven 24-bpp panel, and the
++		 * scale-to-fit below samples it up to the panel on the processor. */
++		if (PE_parse_boot_argn("fblw", &lwArg, sizeof(lwArg)) && lwArg >= 8 && lwArg <= 4096 &&
++		    PE_parse_boot_argn("fblh", &lhArg, sizeof(lhArg)) && lhArg >= 8 && lhArg <= 4096) {
++			fLogicalW = lwArg & ~1u;
++			fLogicalH = lhArg & ~1u;
++			IOLog("SWEET FB: logical size %ux%u from fblw/fblh, scaled to the %ux%u panel\n",
++			    fLogicalW, fLogicalH, fWidth, fHeight);
++		} else if (PE_parse_boot_argn("fbw", &fbwArg, sizeof(fbwArg)) && fbwArg == fWidth &&
+ 		    PE_parse_boot_argn("fbh", &fbhArg, sizeof(fbhArg)) && fbhArg == fHeight) {
+ 			IOLog("SWEET FB: scaled mode: iOS draws %ux%u, the MDP VIG0 stretches to the panel\n",
+ 			    fWidth, fHeight);
