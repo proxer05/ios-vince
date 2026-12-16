@@ -617,3 +617,80 @@ path's GPU blit is untouched.
 - Full-screen redraws (scrolling) stay slow: the damage is the whole
   screen there. The real fix is importing CA's surfaces into the GPU,
   which is kernel driver work (cache maintenance, non-WC memory).
+
+### Native 750x1624 canvas, ready to boot — 0212a/b — 2026-12-16
+
+The 0211 console shows fbscale only shrank the framebuffer: backboardd reads
+the ADT's `disp0.canvas-width/height` (still 1125x2436 at display-scale 3) and
+creates two 1125x2436 surfaces a frame plus the 750x1624 one (41 large ones in
+`console-fbscale-0211-working.log`), until the 512 MiB pool is exhausted
+(`live=198`) and surfaces fall back to cached memory, which the GPU cannot
+import: the 150-220 ms copy-out. The fbscale packager had also dropped
+`glblit=0`, so every target kept a second full-size buffer.
+
+`mkadt_vince.py` takes `DAISY_CANVAS=750x1624` (the same 375x812 points at
+2x: canvas and display-scale) and `DAISY_ARTWORK_SCALE`; unset, the ADT is
+the 0211 one. `tools/build_daisy_canvas.py` packages the 0211 kernel, shim
+and arguments plus `glblit=0`, and checks the ADT differs from 0211's only in
+those properties. `artifacts/daisy-dtb.bin`, missing, was restored from the
+0211 `Image.dtb` tail (identical in 0208/0210/0211/0211-smp).
+
+- 0212a (artwork 3x): `artifacts/daisy-gpu-canvas-0212a/daisy-boot.img`,
+  SHA-256 `cf52ef6b86a8a2e36a62f75a569a924df32d486760d287f6cc68d16ad9b021da`.
+- 0212b (artwork 2x): `artifacts/daisy-gpu-canvas-0212b/daisy-boot.img`,
+  SHA-256 `a96d06d52967d1b15ba14a038a7fe0a6ecd075a829b03dca4225c6b33196bdba`.
+
+Boot A first. Expected: `SWEET SURF: backboardd create` lines at 750x1624
+only, `pool leases live=` levelling off, no `DMA allocation failed`, and
+frame summaries `drawn in place`. A MobileGestalt cache written on the phone
+by an earlier boot may still answer scale 3; if A lays out wrongly, reflash
+the existing cache-free userdata (`901d8fb5...`) before judging it.
+
+### 0212a hardware result: native 750x1624 rendering works; first boot stalled — 2026-12-17
+
+Console `artifacts/console-canvas-0212a.log` (137,776 bytes, SHA-256
+`967d573578923a1b16dfa0aa1d30aa84bcf1055e453b531138669ea1d7c7e1b3`);
+unified log `artifacts/logs-canvas-0212a/` (boot `CF5093476247407594C7405AEF5549C0`,
+the one with `glblit=0`; `998E4B49...` is the earlier SMP boot).
+
+- Every backboardd surface is 750x1624 (bpr 3072), every frame `drawn in place`,
+  steady frames 4.9-11.2 ms (0211: 150-220 ms copying out). No pool exhaustion,
+  no DMA fallback, no GL errors. The boot logo is 129x158 (2x).
+- Only five frames (the logo), then nothing for ~6 minutes while touch and keys
+  stayed live. The sampler, symbolicated against the 20H392 shared cache
+  (`ipsw extract --dyld`, slide 0x3da0000), shows SpringBoard's main thread in
+  `_LSCopyServerStore` -> `xpc_connection_send_message_with_reply_sync` (waiting
+  on lsd) and backboardd idle in its run loop.
+- The unified log shows it is the first boot of the 901d8fb5 userdata: backboardd
+  `Data Migration ready`, `First boot: systemShellWillBootstrap`, securityd
+  creating new databases, lsd/MobileInstallation making every bundle's data
+  container live (`makeContainerLiveReplacingContainer`). MobileGestalt found no
+  cache file and answered from the new ADT, so no stale scale-3 answers.
+- The unified log only covers the first ~50 s; the user's grey/white line pattern
+  after a few minutes is not explained by either log.
+
+Next: boot 0212a again and leave it 20+ minutes for the first-boot registration
+to finish. The SleuthKit tools and the unified-log parser were rebuilt under
+`artifacts/tsk-build` (GCC 15 needs `CFLAGS=-std=gnu17`) and `artifacts/ulogs`.
+
+### The grey/white lines were the scaler: 0212c draws on the processor — 2026-12-17
+
+Photo of 0212a after a few minutes: the top ~64% of the panel grey noise with a
+band of white lines, the shim's blue background and colour bars still intact
+below it. The VIG0 handover never took: the panel kept fetching the ABL's
+24-bpp 1080x2280 splash (stride 3240), and iOS's 750x1624 XRGB frames
+(4,872,000 bytes) cover 4,872,000 / 3240 = 1504 of its 2280 rows, sheared.
+The kernel's "scaled mode" line only reflects the boot-args; the shim's
+handover was never checked on the panel. VIG0 stays off on daisy.
+
+- xnu/patches/0212-daisy-fb-logical-size.patch: boot-args fblw/fblh (names the
+  shim ignores) set the logical display on the proven 24-bpp panel path; the
+  existing scale-to-fit samples 750x1624 up to 1056x2280 at x 12, the same
+  geometry as the 1125x2436 picture, so touch is unchanged.
+- 0212c (`tools/build_daisy_cpufit.py`): the 0211 kernel with AppleCLCD::start's
+  `mov w9,#1125; mov w10,#2436` (file offset 0xadb104) changed to 750/1624, no
+  fbw/fbh, plus glblit=0 fblw=750 fblh=1624. Image
+  `artifacts/daisy-gpu-cpufit-0212c/daisy-boot.img`, SHA-256
+  `9cfcd1c14022e4d5f11edf1b7754ebf21313e94541f9153f9f502a99e2a7371c`.
+- Hardware: the Apple logo is shown correctly, no grey lines. SpringBoard not
+  reached yet at the time of writing (first-boot registration still running).
