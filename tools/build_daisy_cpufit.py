@@ -34,21 +34,36 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new output directory")
     parser.add_argument("--artwork-scale", type=int, choices=(2, 3), default=3)
+    parser.add_argument("--kernel", type=Path, help="a kernel built with 0212-daisy-fb-logical-size.patch "
+                        "(adjacent SHA256SUMS); omitted, the 0211 kernel is binary patched")
     args = parser.parse_args()
     out = args.output.resolve()
     if out.exists():
         parser.error("use a new output directory")
 
-    data = bytearray(KERNEL_0211.read_bytes())
-    assert hashlib.sha256(data).hexdigest() == KERNEL_0211_SHA
-    assert data.count(OLD) == 1 and data.index(OLD) == OFFSET
-    data[OFFSET:OFFSET + 8] = NEW
-    kdir = ROOT / "artifacts/kernel-0212c"
-    kdir.mkdir(exist_ok=True)
-    kernel = kdir / "kernel.development.vince"
-    kernel.write_bytes(data)
-    ksha = hashlib.sha256(data).hexdigest()
-    (kdir / "SHA256SUMS").write_text("%s  %s\n" % (ksha, kernel.name))
+    if args.kernel:
+        kernel = args.kernel.resolve()
+        data = kernel.read_bytes()
+        ksha = hashlib.sha256(data).hexdigest()
+        checksums = {line.split()[1].lstrip("*"): line.split()[0]
+                     for line in kernel.with_name("SHA256SUMS").read_text().splitlines()}
+        assert checksums[kernel.name] == ksha
+        for marker in (b"SWEET FB: logical size %ux%u from fblw/fblh", b"DAISY HID: enabled",
+                       b"DAISY GPU CLOCK: configured 650 MHz"):
+            assert marker in data, marker
+        patched = NEW
+    else:
+        data = bytearray(KERNEL_0211.read_bytes())
+        assert hashlib.sha256(data).hexdigest() == KERNEL_0211_SHA
+        assert data.count(OLD) == 1 and data.index(OLD) == OFFSET
+        data[OFFSET:OFFSET + 8] = NEW
+        kdir = ROOT / "artifacts/kernel-0212c"
+        kdir.mkdir(exist_ok=True)
+        kernel = kdir / "kernel.development.vince"
+        kernel.write_bytes(data)
+        ksha = hashlib.sha256(data).hexdigest()
+        (kdir / "SHA256SUMS").write_text("%s  %s\n" % (ksha, kernel.name))
+        patched = NEW
 
     reference = ROOT / "artifacts/daisy-gpu-fbscale-0211"
     previous = (reference / "daisy.payload").read_bytes()[0x48:0x48 + 608].split(b"\0")[0].decode().split()
@@ -81,7 +96,10 @@ def main():
         digest_check.update(struct.pack("<I", len(block)))
     assert digest == digest_check.digest().ljust(32, b"\0")
     assert payload[0x48:0x48 + 608].split(b"\0")[0] == cmd.encode()
-    assert NEW in payload and OLD not in payload
+    if not args.kernel:
+        assert patched in payload and OLD not in payload
+    else:
+        assert data in payload or b"from fblw/fblh" in payload
     u32 = lambda v: struct.pack("<I", v)
     expected = properties((reference / "daisy.adt").read_bytes())
     for path, key, value in (("/device-tree/arm-io/disp0", "canvas-width", 750), ("/device-tree/arm-io/disp0", "canvas-height", 1624),
@@ -90,8 +108,8 @@ def main():
         assert (path, key) in expected
         expected[path, key] = expected[path, key][0], u32(value)
     assert properties((out / "daisy.adt").read_bytes()) == expected
-    print("PASS: 0211 kernel + logical 750x1624 patch (sha %s), no fbw/fbh, 0211 shim, canvas ADT @2x, artwork @%dx"
-          % (ksha, args.artwork_scale))
+    print("PASS: %s (sha %s), no fbw/fbh, 0211 shim, canvas ADT @2x, artwork @%dx"
+          % ("kernel " + str(kernel) if args.kernel else "0211 kernel + logical 750x1624 patch", ksha, args.artwork_scale))
     print("Boot arguments:", cmd)
     print("Image SHA-256:", hashlib.sha256(image).hexdigest())
 

@@ -694,3 +694,9 @@ handover was never checked on the panel. VIG0 stays off on daisy.
   `9cfcd1c14022e4d5f11edf1b7754ebf21313e94541f9153f9f502a99e2a7371c`.
 - Hardware: the Apple logo is shown correctly, no grey lines. SpringBoard not
   reached yet at the time of writing (first-boot registration still running).
+- 0212d: the same package on the CI-built kernel from the 0212 patch (run
+  49932444583, kernel SHA-256 `6e078fb1edbeb66b437e6267724e81b79c6cda0ab53dfea84854ab7072827b69`):
+  `tools/build_daisy_cpufit.py --kernel artifacts/kernel-0212/kernel.development.vince`,
+  image `artifacts/daisy-gpu-fblw-0212d/daisy-boot.img`, SHA-256
+  `45bf24daee2835642128742bd079532b963293f166acdf122d79ef9c784636c2`. It replaces 0212c
+  once 0212c's first boot has finished; the userdata is shared.
