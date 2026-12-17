@@ -745,7 +745,8 @@ could never show a picture.
 (`tools/build_daisy_cpufit.py --smp --kernel artifacts/kernel-0212/kernel.development.vince`,
 image `artifacts/daisy-gpu-fblw-smp-0212e/daisy-boot.img`, SHA-256
 `114cd5fa4354163b056749fc60407b2d65e0d21c3b48cadf68046395a932914f`). Booted 00:57:12,
-lock screen reported ~01:00:40: about 3.5 minutes (0212d, one core: ~5.5). No console
+lock screen reported ~01:00:40: about 3.5 minutes (0212d, one core: ~5.5); the user reports
+it much smoother to use than the single-core boots. No console
 log on this boot (no daisylog); the unified log can be pulled with
 `tools/pull_logs_tsk.sh`.
 
