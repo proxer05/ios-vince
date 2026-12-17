@@ -34,12 +34,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new output directory")
     parser.add_argument("--artwork-scale", type=int, choices=(2, 3), default=3)
+    parser.add_argument("--canvas", default="750x1624",
+                        help="iOS canvas at 2x: 750x1624 (375x812 points) or 828x1792 (414x896, the iPhone XR, "
+                             "whose width UIKit has a status bar layout for)")
     parser.add_argument("--smp", action="store_true",
                         help="all eight cores: DAISY_ALL_CPUS=1, cpus=8, daisylog=0 (the logger's snapshot path is "
                              "single-core only; pull the unified log instead)")
     parser.add_argument("--kernel", type=Path, help="a kernel built with 0212-daisy-fb-logical-size.patch "
                         "(adjacent SHA256SUMS); omitted, the 0211 kernel is binary patched")
     args = parser.parse_args()
+    cw, ch = (int(v) for v in args.canvas.split("x"))
+    assert (cw, ch) in ((750, 1624), (828, 1792)), args.canvas
     out = args.output.resolve()
     if out.exists():
         parser.error("use a new output directory")
@@ -73,13 +78,13 @@ def main():
     assert {"adreno=11", "daisygpu_mhz=650", "daisygpu_pool=512", "daisysurface_dma=1", "glfetch=0",
             "fbw=750", "fbh=1624", "cpus=1", "daisylog=1"}.issubset(previous)
     drop = {"glblit", "fbw", "fbh"} | ({"cpus", "daisylog"} if args.smp else set())
-    extra = ["glblit=0", "fblw=750", "fblh=1624"] + (["cpus=8"] if args.smp else [])
+    extra = ["glblit=0", "fblw=%d" % cw, "fblh=%d" % ch] + (["cpus=8"] if args.smp else [])
     cmd = " ".join([a for a in previous if a.split("=", 1)[0] not in drop] + extra)
     assert len(cmd.encode()) < 608
 
     dtb = ROOT / "artifacts/daisy-dtb.bin"
     env = dict(os.environ, VINCE_NO_FBCON="1", DTB=str(dtb), PAYLOAD_CMDLINE=cmd,
-               DAISY_CANVAS="750x1624", DAISY_ARTWORK_SCALE=str(args.artwork_scale))
+               DAISY_CANVAS=args.canvas, DAISY_ARTWORK_SCALE=str(args.artwork_scale))
     env.pop("DAISY_ALL_CPUS", None)
     if args.smp:
         env["DAISY_ALL_CPUS"] = "1"
@@ -117,7 +122,7 @@ def main():
         keep = lambda k: not k[0].startswith("/device-tree/cpus") and k[1] != "AAPL,phandle"
         expected = {k: v for k, v in expected.items() if keep(k)}
         actual = {k: v for k, v in actual.items() if keep(k)}
-    for path, key, value in (("/device-tree/arm-io/disp0", "canvas-width", 750), ("/device-tree/arm-io/disp0", "canvas-height", 1624),
+    for path, key, value in (("/device-tree/arm-io/disp0", "canvas-width", cw), ("/device-tree/arm-io/disp0", "canvas-height", ch),
                              ("/device-tree/chosen", "display-scale", 2),
                              ("/device-tree/product", "artwork-scale-factor", args.artwork_scale)):
         assert (path, key) in expected
@@ -125,8 +130,8 @@ def main():
     if not args.smp:
         actual = properties((out / "daisy.adt").read_bytes())
     assert actual == expected
-    print("PASS: %s (sha %s), no fbw/fbh, 0211 shim, canvas ADT @2x, artwork @%dx"
-          % ("kernel " + str(kernel) if args.kernel else "0211 kernel + logical 750x1624 patch", ksha, args.artwork_scale))
+    print("PASS: %s (sha %s), no fbw/fbh, 0211 shim, canvas %s @2x, artwork @%dx"
+          % ("kernel " + str(kernel) if args.kernel else "0211 kernel + logical 750x1624 patch", ksha, args.canvas, args.artwork_scale))
     print("Boot arguments:", cmd)
     print("Image SHA-256:", hashlib.sha256(image).hexdigest())
 

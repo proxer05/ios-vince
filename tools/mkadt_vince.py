@@ -68,9 +68,28 @@ def node(name, props=(), children=()):
     n.children = list(children)
     return n
 
+def canvas():
+    """The iOS canvas and its scale: the iPhone X's 1125x2436 @3x, or DAISY_CANVAS=WxH at the same
+    375x812 points (750x1624 @2x for the fbscale display: CA then draws at the framebuffer's size instead
+    of drawing 1125x2436 and scaling it down). DAISY_ARTWORK_SCALE sets the artwork scale on its own."""
+    width, height = 1125, 2436
+    if os.environ.get('DAISY_CANVAS'):
+        width, height = (int(v) for v in os.environ['DAISY_CANVAS'].split('x'))
+    # 375x812 points (iPhone X) or 414x896 (iPhone XR: the same aspect, so the panel picture and touch mapping
+    # are unchanged). UIKit picks its notch status bar by native pixel width (1125, 828, 1080, 1170, 1242, 1284):
+    # 750x1624 @2x matches none and SpringBoard shows no status bar; 828x1792 @2x is the XR's (Split828).
+    for points_w, points_h in ((375, 812), (414, 896)):
+        if width % points_w == 0 and height == width // points_w * points_h:
+            break
+    else:
+        raise SystemExit('DAISY_CANVAS must be 375x812 or 414x896 points at a whole scale, not %dx%d' % (width, height))
+    scale = width // points_w
+    return width, height, scale, int(os.environ.get('DAISY_ARTWORK_SCALE', 3))
+
 def build_vince_adt(seed=None):
     phys_base = PHYS_BASE
     mem_size = MEM_SIZE
+    canvas_w, canvas_h, display_scale, artwork_scale = canvas()
 
     panic_base = phys_base + mem_size - PANIC_LOG_SIZE
     mem_size -= PANIC_LOG_SIZE
@@ -85,7 +104,7 @@ def build_vince_adt(seed=None):
         ('dram-size', u64(mem_size)),
         ('random-seed', seed),
         ('debug-enabled', u32(1)),
-        ('display-scale', u32(3)),
+        ('display-scale', u32(display_scale)),
         ('display-rotation', u32(0)),
         ('unique-chip-id', u64(VINCE_ECID)),
         ('chip-id', u32(0x8015)),  # Apple A11 Bionic (iPhone X)
@@ -141,9 +160,9 @@ def build_vince_adt(seed=None):
         ('device_type', cstr('display-subsystem')),
         ('compatible', cstr('vince,display') + cstr('sweet,display') + b'\0'),
         # IOMobileFramebuffer reads the canvas from this node: the iPhone X size AppleCLCD presents (1125x2436,
-        # 375x812 points @3x; the daisy panel shows it scaled to 1080x2280), as sweet's ADT does.
-        ('canvas-width', u32(1125)),
-        ('canvas-height', u32(2436)),
+        # 375x812 points @3x; the daisy panel shows it scaled to 1080x2280), as sweet's ADT does; or DAISY_CANVAS.
+        ('canvas-width', u32(canvas_w)),
+        ('canvas-height', u32(canvas_h)),
     ])
 
     # SDHCI eMMC Storage Node
@@ -270,7 +289,7 @@ def build_vince_adt(seed=None):
         ('artwork-device-idiom', cstr('phone')),
         ('artwork-device-subtype', u32(0x984)),   # 2436, iPhone X logical display profile
         ('artwork-display-gamut', cstr('P3')),
-        ('artwork-scale-factor', u32(3)),
+        ('artwork-scale-factor', u32(artwork_scale)),
         ('artwork-dynamic-displaymode', cstr('0')),
         ('graphics-featureset-class', cstr('APPLE4')),
         ('graphics-featureset-fallbacks', cstr('APPLE3:APPLE3v1:APPLE2:APPLE1:GLES2,0')),
