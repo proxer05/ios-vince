@@ -124,7 +124,8 @@ def main():
         actual = {k: v for k, v in actual.items() if keep(k)}
     for path, key, value in (("/device-tree/arm-io/disp0", "canvas-width", cw), ("/device-tree/arm-io/disp0", "canvas-height", ch),
                              ("/device-tree/chosen", "display-scale", 2),
-                             ("/device-tree/product", "artwork-scale-factor", args.artwork_scale)):
+                             ("/device-tree/product", "artwork-scale-factor", args.artwork_scale),
+                             ("/device-tree/product", "artwork-device-subtype", 2436 if ch == 1624 else 1792)):
         assert (path, key) in expected
         expected[path, key] = expected[path, key][0], u32(value)
     if not args.smp:

@@ -86,10 +86,18 @@ def canvas():
     scale = width // points_w
     return width, height, scale, int(os.environ.get('DAISY_ARTWORK_SCALE', 3))
 
+
+def artwork_subtype(points_h):
+    """SpringBoard's screen type (SBHScreenTypeLookup) takes the point size, the scale and the artwork subtype
+    together: 414x896 needs the XR's 1792, or SpringBoard finds no screen type, hands UIKit no notch shape
+    (the display context's exclusionArea) and UIKit no status bar layout to match it."""
+    return {812: 2436, 896: 1792}[points_h]
+
 def build_vince_adt(seed=None):
     phys_base = PHYS_BASE
     mem_size = MEM_SIZE
     canvas_w, canvas_h, display_scale, artwork_scale = canvas()
+    subtype = artwork_subtype(canvas_h // display_scale)
 
     panic_base = phys_base + mem_size - PANIC_LOG_SIZE
     mem_size -= PANIC_LOG_SIZE
@@ -287,7 +295,7 @@ def build_vince_adt(seed=None):
     have = {k for k, v in product_props}
     for k, v in (
         ('artwork-device-idiom', cstr('phone')),
-        ('artwork-device-subtype', u32(0x984)),   # 2436, iPhone X logical display profile
+        ('artwork-device-subtype', u32(subtype)),  # 2436 (iPhone X) or 1792 (iPhone XR canvas)
         ('artwork-display-gamut', cstr('P3')),
         ('artwork-scale-factor', u32(artwork_scale)),
         ('artwork-dynamic-displaymode', cstr('0')),
