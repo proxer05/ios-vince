@@ -733,3 +733,21 @@ Levers, largest first: all eight cores (cpus=1 today; the SMP package died befor
 the logo, `build_daisy_smp_debug.py` keeps its log); less console logging
 (daisylog, io=0x3f, the AKS/IOK traces); and disabling the services SpringBoard
 waits on (chronod widgets, MediaRemote routing, poster extensions) in the userdata.
+
+### 0212e: eight cores on the fblw display path boot — 2026-12-17
+
+The 0211-smp boot that "died before any logo" (unified log, boot 998E4B49 in
+`artifacts/logs-canvas-0212a/`) had all eight CPUs online ("8 CPUs, initialization
+complete; MHz 1401 x8") and reached backboardd's GL setup; it ran fbw/VIG0, so it
+could never show a picture.
+
+0212e = 0212d + DAISY_ALL_CPUS=1 + cpus=8, daisylog off
+(`tools/build_daisy_cpufit.py --smp --kernel artifacts/kernel-0212/kernel.development.vince`,
+image `artifacts/daisy-gpu-fblw-smp-0212e/daisy-boot.img`, SHA-256
+`114cd5fa4354163b056749fc60407b2d65e0d21c3b48cadf68046395a932914f`). Booted 00:57:12,
+lock screen reported ~01:00:40: about 3.5 minutes (0212d, one core: ~5.5). No console
+log on this boot (no daisylog); the unified log can be pulled with
+`tools/pull_logs_tsk.sh`.
+
+`tools/daisy-root-trim.py` (chronod and mediaremoted parked, widget and gallery-poster
+extensions renamed, `--undo`) is ready for the userdata image; not applied yet.
